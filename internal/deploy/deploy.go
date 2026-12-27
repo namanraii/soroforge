@@ -418,7 +418,7 @@ func (s *Service) Deploy(ctx context.Context, req DeployRequest) (_ *DeployResul
 			} else {
 				failNotes = "uninitialised"
 			}
-			_, _ = s.record(ctx, store.Deployment{
+			_, recordErr := s.record(ctx, store.Deployment{
 				Alias:          r.Alias,
 				Network:        r.NetworkName,
 				ContractID:     contractID,
@@ -434,7 +434,11 @@ func (s *Service) Deploy(ctx context.Context, req DeployRequest) (_ *DeployResul
 				FeeCharged:     create.FeeCharged,
 				CIRunURL:       ciRunURL(),
 			})
-			return result, fmt.Errorf("contract %s is deployed at %s but uninitialised: %w", r.Alias, contractID, err)
+			initErr := fmt.Errorf("contract %s is deployed at %s but uninitialised: %w", r.Alias, contractID, err)
+			if recordErr != nil {
+				return result, errors.Join(initErr, recordErr)
+			}
+			return result, initErr
 		}
 		result.InitTxHash = initTx.Hash
 		log.Info("contract initialized", "contract_id", contractID, "init_fn", r.Contract.InitFunc, "tx_hash", initTx.Hash)
