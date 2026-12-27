@@ -895,8 +895,15 @@ func (s *Service) computeDeployOrder(ctx context.Context, network string, contra
 	}
 
 	if len(result) != len(contracts) {
-		// Cycle detected.
-		return nil, fmt.Errorf("dependency cycle detected among contracts: %v", contracts)
+		// Cycle detected: report only the aliases that could not be ordered, sorted.
+		var cyclic []string
+		for alias, deg := range inDegree {
+			if deg > 0 {
+				cyclic = append(cyclic, alias)
+			}
+		}
+		sort.Strings(cyclic)
+		return nil, fmt.Errorf("dependency cycle detected among contracts: %s", strings.Join(cyclic, ", "))
 	}
 
 	return result, nil
