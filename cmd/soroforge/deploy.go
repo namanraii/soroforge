@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -195,11 +196,19 @@ refuses rather than hanging. --dry-run never prompts.`,
 	return cmd
 }
 
+func buildShellCommand(goos, command string) (string, []string) {
+	if goos == "windows" {
+		return "cmd", []string{"/C", command}
+	}
+	return "sh", []string{"-c", command}
+}
+
 func runBuild(cmd *cobra.Command, dir, alias, command string) error {
 	if strings.TrimSpace(command) == "" {
 		return nil
 	}
-	c := exec.CommandContext(cmd.Context(), "sh", "-c", command) //nolint:gosec // G204: running the configured build command is the feature
+	shellName, shellArgs := buildShellCommand(runtime.GOOS, command)
+	c := exec.CommandContext(cmd.Context(), shellName, shellArgs...) //nolint:gosec // G204: running the configured build command is the feature
 	c.Dir = dir
 	// Reserve stdout for the deploy result, including --json.
 	log := cmd.ErrOrStderr()
