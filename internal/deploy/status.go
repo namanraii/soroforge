@@ -380,9 +380,18 @@ func (s *Service) History(ctx context.Context, network, alias string) ([]store.D
 	return history, nil
 }
 
-// GetDeployment returns one deployment record by its ID.
+// GetDeployment returns one deployment record by its ID, populating explorer
+// URLs from the deployment's configured network when present.
 func (s *Service) GetDeployment(ctx context.Context, id int64) (store.Deployment, error) {
-	return s.store.GetDeployment(ctx, id)
+	deployment, err := s.store.GetDeployment(ctx, id)
+	if err != nil {
+		return store.Deployment{}, err
+	}
+	if _, n, err := s.cfg.Network(deployment.Network); err == nil {
+		deployment.ContractURL = n.ContractExplorerURL(deployment.ContractID)
+		deployment.TxURL = n.TransactionExplorerURL(deployment.TxHash)
+	}
+	return deployment, nil
 }
 
 // Failures returns a contract's failed deploy and upgrade attempts, newest
