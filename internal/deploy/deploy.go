@@ -502,6 +502,18 @@ type DeployAllRequest struct {
 	// DryRun assembles and simulates every deploy but submits and records
 	// nothing.
 	DryRun bool `json:"dry_run,omitempty"`
+
+	// GitCommit overrides automatic commit detection for every deployment in
+	// the run.
+	GitCommit string `json:"git_commit,omitempty"`
+
+	// RequireSpec turns a missing contractspecv0 section from a warning into
+	// an error for every deployment in the run.
+	RequireSpec bool `json:"require_spec,omitempty"`
+
+	// ExtendTTL extends each newly deployed contract's TTLs to the network's
+	// maximum after confirmation.
+	ExtendTTL bool `json:"extend_ttl,omitempty"`
 }
 
 // Statuses reported for each contract in a DeployAll run.
@@ -595,6 +607,9 @@ func (s *Service) DeployAll(ctx context.Context, req DeployAllRequest) ([]Deploy
 			Network:          name,
 			Notes:            req.Notes,
 			DryRun:           req.DryRun,
+			GitCommit:        req.GitCommit,
+			RequireSpec:      req.RequireSpec,
+			ExtendTTL:        req.ExtendTTL,
 			Actor:            "cli",
 			InRunDeployments: deployedInRun,
 		})
