@@ -119,9 +119,12 @@ refuses rather than hanging. --dry-run never prompts.`,
 					}
 				}
 				results, runErr := a.service.DeployAll(cmd.Context(), deploy.DeployAllRequest{
-					Network: flags.network,
-					Notes:   notes,
-					DryRun:  dryRun,
+					Network:     flags.network,
+					Notes:       notes,
+					DryRun:      dryRun,
+					GitCommit:   gitCommit,
+					RequireSpec: requireSpec,
+					ExtendTTL:   extendTTL,
 				})
 				if results != nil {
 					if err := printDeployAll(cmd.OutOrStdout(), results); err != nil {
