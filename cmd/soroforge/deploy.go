@@ -1,14 +1,17 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/soroworks/soroforge/internal/config"
 	"github.com/soroworks/soroforge/internal/deploy"
+	"github.com/soroworks/soroforge/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -111,12 +114,8 @@ refuses rather than hanging. --dry-run never prompts.`,
 			}
 
 			if all {
-				for alias, contract := range a.cfg.Contracts {
-					if contract.BuildCommand != "" {
-						if err := runBuild(cmd, a.cfg.Dir(), alias, contract.BuildCommand); err != nil {
-							return err
-						}
-					}
+				if err := runDeployAllBuilds(cmd, a.cfg, a.store, networkName); err != nil {
+					return err
 				}
 				results, runErr := a.service.DeployAll(cmd.Context(), deploy.DeployAllRequest{
 					Network:     flags.network,
@@ -227,4 +226,30 @@ func validateDeployArgFlags(all, argChanged, argsFileChanged bool, argFlags []st
 	default:
 		return nil, nil
 	}
+}
+
+func runDeployAllBuilds(cmd *cobra.Command, cfg *config.Config, st store.Store, networkName string) error {
+	aliases := make([]string, 0, len(cfg.Contracts))
+	for alias := range cfg.Contracts {
+		aliases = append(aliases, alias)
+	}
+	sort.Strings(aliases)
+
+	for _, alias := range aliases {
+		contract := cfg.Contracts[alias]
+		if contract.BuildCommand == "" {
+			continue
+		}
+		_, err := st.GetContract(cmd.Context(), networkName, alias)
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("check whether %s is tracked on %s: %w", alias, networkName, err)
+		}
+		if err := runBuild(cmd, cfg.Dir(), alias, contract.BuildCommand); err != nil {
+			return err
+		}
+	}
+	return nil
 }
