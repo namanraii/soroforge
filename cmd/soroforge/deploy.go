@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -76,6 +77,17 @@ refuses rather than hanging. --dry-run never prompts.`,
 				return err
 			}
 
+			constructorArgs, err := validateDeployArgFlags(
+				all,
+				cmd.Flags().Changed("arg"),
+				cmd.Flags().Changed("args-file"),
+				argFlags,
+				argsFile,
+			)
+			if err != nil {
+				return err
+			}
+
 			// A dry run writes nothing, so it does not need a database — that
 			// makes it usable as a config check in a fresh checkout.
 			a, err := newApp(cmd.Context(), appOptions{
@@ -105,10 +117,6 @@ refuses rather than hanging. --dry-run never prompts.`,
 			if all {
 				if err := runDeployAllBuilds(cmd, a.cfg, a.store, networkName); err != nil {
 					return err
-				}
-				if cmd.Flags().Changed("arg") || cmd.Flags().Changed("args-file") {
-					return fmt.Errorf(
-						"--arg and --args-file are per-contract and cannot be combined with --all")
 				}
 				results, runErr := a.service.DeployAll(cmd.Context(), deploy.DeployAllRequest{
 					Network:     flags.network,
@@ -142,26 +150,7 @@ refuses rather than hanging. --dry-run never prompts.`,
 				}
 			}
 
-			switch {
-			case cmd.Flags().Changed("arg") && cmd.Flags().Changed("args-file"):
-				return fmt.Errorf("--arg and --args-file are mutually exclusive; use one or the other")
-			case cmd.Flags().Changed("args-file"):
-				parsed, err := config.ParseArgsFile(argsFile)
-				if err != nil {
-					return err
-				}
-				request.ConstructorArgs = parsed
-			case cmd.Flags().Changed("arg"):
-				parsed := make([]config.Arg, 0, len(argFlags))
-				for _, raw := range argFlags {
-					arg, err := config.ParseArgFlag(raw)
-					if err != nil {
-						return fmt.Errorf("--arg %s: %w", raw, err)
-					}
-					parsed = append(parsed, arg)
-				}
-				request.ConstructorArgs = parsed
-			}
+			request.ConstructorArgs = constructorArgs
 
 			result, err := a.service.Deploy(cmd.Context(), request)
 			if err != nil {
@@ -197,11 +186,19 @@ refuses rather than hanging. --dry-run never prompts.`,
 	return cmd
 }
 
+func buildShellCommand(goos, command string) (string, []string) {
+	if goos == "windows" {
+		return "cmd", []string{"/C", command}
+	}
+	return "sh", []string{"-c", command}
+}
+
 func runBuild(cmd *cobra.Command, dir, alias, command string) error {
 	if strings.TrimSpace(command) == "" {
 		return nil
 	}
-	c := exec.CommandContext(cmd.Context(), "sh", "-c", command) //nolint:gosec // G204: running the configured build command is the feature
+	shellName, shellArgs := buildShellCommand(runtime.GOOS, command)
+	c := exec.CommandContext(cmd.Context(), shellName, shellArgs...) //nolint:gosec // G204: running the configured build command is the feature
 	c.Dir = dir
 	// Reserve stdout for the deploy result, including --json.
 	log := cmd.ErrOrStderr()
@@ -210,6 +207,34 @@ func runBuild(cmd *cobra.Command, dir, alias, command string) error {
 		return fmt.Errorf("build %s: %w", alias, err)
 	}
 	return nil
+}
+
+func validateDeployArgFlags(all, argChanged, argsFileChanged bool, argFlags []string, argsFile string) ([]config.Arg, error) {
+	if all {
+		if argChanged || argsFileChanged {
+			return nil, fmt.Errorf("--arg and --args-file are per-contract and cannot be combined with --all")
+		}
+		return nil, nil
+	}
+
+	switch {
+	case argChanged && argsFileChanged:
+		return nil, fmt.Errorf("--arg and --args-file are mutually exclusive; use one or the other")
+	case argsFileChanged:
+		return config.ParseArgsFile(argsFile)
+	case argChanged:
+		parsed := make([]config.Arg, 0, len(argFlags))
+		for _, raw := range argFlags {
+			arg, err := config.ParseArgFlag(raw)
+			if err != nil {
+				return nil, fmt.Errorf("--arg %s: %w", raw, err)
+			}
+			parsed = append(parsed, arg)
+		}
+		return parsed, nil
+	default:
+		return nil, nil
+	}
 }
 
 func runDeployAllBuilds(cmd *cobra.Command, cfg *config.Config, st store.Store, networkName string) error {
