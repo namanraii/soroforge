@@ -614,3 +614,55 @@ func TestStatusAllContinuesAfterContractError(t *testing.T) {
 	assert.Equal(t, "zeta", result.Contracts[2].Alias)
 	assert.Equal(t, deploy.StateInSync, result.Contracts[2].State)
 }
+
+func TestGetDeploymentPopulatesExplorerURLs(t *testing.T) {
+	const cfgWithExplorer = `
+version: 1
+default_network: testnet
+networks:
+  testnet:
+    rpc_url: https://rpc.example.org
+    passphrase: "Test SDF Network ; September 2015"
+    explorer_url: https://stellar.expert/explorer/testnet
+contracts:
+  counter:
+    wasm: ./counter.wasm
+`
+	h := newHarness(t, harnessOptions{configBody: cfgWithExplorer})
+	ctx := context.Background()
+
+	rec, err := h.store.RecordDeployment(ctx, store.Deployment{
+		Alias:          "counter",
+		Network:        "testnet",
+		ContractID:     h.contractID,
+		WasmHash:       stellar.HashHex(h.wasmHash),
+		Action:         store.ActionDeploy,
+		DeployerPubkey: h.signer.Address(),
+		Actor:          "cli",
+		TxHash:         "abc123tx",
+	})
+	require.NoError(t, err)
+
+	got, err := h.svc.GetDeployment(ctx, rec.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "https://stellar.expert/explorer/testnet/contract/"+h.contractID, got.ContractURL)
+	assert.Equal(t, "https://stellar.expert/explorer/testnet/tx/abc123tx", got.TxURL)
+
+	// A historical record whose network was later removed from config still returns cleanly.
+	oldRec, err := h.store.RecordDeployment(ctx, store.Deployment{
+		Alias:          "counter",
+		Network:        "retired-net",
+		ContractID:     h.contractID,
+		WasmHash:       stellar.HashHex(h.wasmHash),
+		Action:         store.ActionDeploy,
+		DeployerPubkey: h.signer.Address(),
+		Actor:          "cli",
+		TxHash:         "oldtx",
+	})
+	require.NoError(t, err)
+
+	gotOld, err := h.svc.GetDeployment(ctx, oldRec.ID)
+	require.NoError(t, err)
+	assert.Empty(t, gotOld.ContractURL)
+	assert.Empty(t, gotOld.TxURL)
+}
