@@ -39,15 +39,21 @@ func gitMetadata(dir, override string) (string, bool) {
 
 // resolveContractRefs recursively resolves "contract" type arguments in the
 // given list by looking up the referenced contract's tracked address in the
-// store. It modifies the args in place. The inRunDeployments map provides
-// contract IDs for contracts deployed earlier in the same run (for dry runs).
-func (s *Service) resolveContractRefs(ctx context.Context, network string, args []config.Arg, inRunDeployments map[string]string) error {
-	for i := range args {
-		if err := s.resolveContractRefInArg(ctx, network, &args[i], inRunDeployments); err != nil {
-			return err
+// store, returning a new slice without mutating args. The inRunDeployments map
+// provides contract IDs for contracts deployed earlier in the same run (for dry
+// runs).
+func (s *Service) resolveContractRefs(ctx context.Context, network string, args []config.Arg, inRunDeployments map[string]string) ([]config.Arg, error) {
+	if len(args) == 0 {
+		return args, nil
+	}
+	resolved := make([]config.Arg, len(args))
+	copy(resolved, args)
+	for i := range resolved {
+		if err := s.resolveContractRefInArg(ctx, network, &resolved[i], inRunDeployments); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return resolved, nil
 }
 
 func (s *Service) resolveContractRefInArg(ctx context.Context, network string, arg *config.Arg, inRunDeployments map[string]string) error {
@@ -305,10 +311,11 @@ func (s *Service) Deploy(ctx context.Context, req DeployRequest) (_ *DeployResul
 		contractArgs = req.ConstructorArgs
 	}
 	// Resolve any contract references in the constructor arguments.
-	if err := s.resolveContractRefs(ctx, r.NetworkName, contractArgs, nil); err != nil {
+	resolvedArgs, err := s.resolveContractRefs(ctx, r.NetworkName, contractArgs, nil)
+	if err != nil {
 		return nil, fmt.Errorf("resolve contract references for %s: %w", r.Alias, err)
 	}
-	args, err := config.ArgsToScVals(contractArgs)
+	args, err := config.ArgsToScVals(resolvedArgs)
 	if err != nil {
 		return nil, fmt.Errorf("constructor args for %s: %w", r.Alias, err)
 	}
