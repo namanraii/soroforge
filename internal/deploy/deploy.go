@@ -917,16 +917,17 @@ func (s *Service) computeDeployOrder(ctx context.Context, network string, contra
 func (s *Service) extractContractRefs(args []config.Arg) []string {
 	var refs []string
 	for _, arg := range args {
-		if strings.ToLower(strings.TrimSpace(arg.Type)) == config.ArgContract {
+		switch strings.ToLower(strings.TrimSpace(arg.Type)) {
+		case config.ArgContract:
 			if arg.ContractRef != "" {
 				refs = append(refs, arg.ContractRef)
 			}
-		} else if arg.Type == config.ArgVec {
+		case config.ArgVec:
 			var items []config.Arg
 			if err := arg.Value.Decode(&items); err == nil {
 				refs = append(refs, s.extractContractRefs(items)...)
 			}
-		} else if arg.Type == config.ArgMap {
+		case config.ArgMap:
 			var entries []config.MapEntry
 			if err := arg.Value.Decode(&entries); err == nil {
 				for _, entry := range entries {
