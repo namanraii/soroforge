@@ -1,15 +1,18 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/soroworks/soroforge/internal/config"
 	"github.com/soroworks/soroforge/internal/deploy"
+	"github.com/soroworks/soroforge/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -101,21 +104,20 @@ refuses rather than hanging. --dry-run never prompts.`,
 			}
 
 			if all {
-				for alias, contract := range a.cfg.Contracts {
-					if contract.BuildCommand != "" {
-						if err := runBuild(cmd, a.cfg.Dir(), alias, contract.BuildCommand); err != nil {
-							return err
-						}
-					}
+				if err := runDeployAllBuilds(cmd, a.cfg, a.store, networkName); err != nil {
+					return err
 				}
 				if cmd.Flags().Changed("arg") || cmd.Flags().Changed("args-file") {
 					return fmt.Errorf(
 						"--arg and --args-file are per-contract and cannot be combined with --all")
 				}
 				results, runErr := a.service.DeployAll(cmd.Context(), deploy.DeployAllRequest{
-					Network: flags.network,
-					Notes:   notes,
-					DryRun:  dryRun,
+					Network:     flags.network,
+					Notes:       notes,
+					DryRun:      dryRun,
+					GitCommit:   gitCommit,
+					RequireSpec: requireSpec,
+					ExtendTTL:   extendTTL,
 				})
 				if results != nil {
 					if err := printDeployAll(cmd.OutOrStdout(), results); err != nil {
@@ -215,6 +217,32 @@ func runBuild(cmd *cobra.Command, dir, alias, command string) error {
 	c.Stdout, c.Stderr = log, log
 	if err := c.Run(); err != nil {
 		return fmt.Errorf("build %s: %w", alias, err)
+	}
+	return nil
+}
+
+func runDeployAllBuilds(cmd *cobra.Command, cfg *config.Config, st store.Store, networkName string) error {
+	aliases := make([]string, 0, len(cfg.Contracts))
+	for alias := range cfg.Contracts {
+		aliases = append(aliases, alias)
+	}
+	sort.Strings(aliases)
+
+	for _, alias := range aliases {
+		contract := cfg.Contracts[alias]
+		if contract.BuildCommand == "" {
+			continue
+		}
+		_, err := st.GetContract(cmd.Context(), networkName, alias)
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("check whether %s is tracked on %s: %w", alias, networkName, err)
+		}
+		if err := runBuild(cmd, cfg.Dir(), alias, contract.BuildCommand); err != nil {
+			return err
+		}
 	}
 	return nil
 }
