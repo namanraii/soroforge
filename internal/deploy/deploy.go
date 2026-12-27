@@ -784,6 +784,7 @@ func (s *Service) deploySAC(
 
 	alreadyDeployed := len(entries) > 0
 
+	var feeCharged *int64
 	if !alreadyDeployed {
 		createOp := stellar.CreateSacOp(asset, signer.Address())
 		create, err := s.runTransaction(ctx, r, createOp, "create", req.DryRun)
@@ -793,6 +794,7 @@ func (s *Service) deploySAC(
 		result.CreateTxHash = create.Hash
 		result.CreateEnvelopeXDR = create.EnvelopeXDR
 		result.Ledger = create.Ledger
+		feeCharged = create.FeeCharged
 	}
 
 	if req.DryRun {
@@ -811,6 +813,8 @@ func (s *Service) deploySAC(
 		notes = notes + "; " + req.Notes
 	}
 
+	gitCommit, dirty := gitMetadata(s.cfg.Dir(), req.GitCommit)
+
 	deployment, err := s.record(ctx, store.Deployment{
 		Alias:          r.Alias,
 		Network:        r.NetworkName,
@@ -822,6 +826,10 @@ func (s *Service) deploySAC(
 		TxHash:         result.CreateTxHash,
 		Ledger:         result.Ledger,
 		Notes:          notes,
+		GitCommit:      gitCommit,
+		Dirty:          dirty,
+		FeeCharged:     feeCharged,
+		CIRunURL:       ciRunURL(),
 	})
 	if err != nil {
 		return nil, err
