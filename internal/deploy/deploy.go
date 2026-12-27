@@ -425,7 +425,7 @@ func (s *Service) Deploy(ctx context.Context, req DeployRequest) (_ *DeployResul
 			} else {
 				failNotes = "uninitialised"
 			}
-			_, _ = s.record(ctx, store.Deployment{
+			_, recordErr := s.record(ctx, store.Deployment{
 				Alias:          r.Alias,
 				Network:        r.NetworkName,
 				ContractID:     contractID,
@@ -441,7 +441,11 @@ func (s *Service) Deploy(ctx context.Context, req DeployRequest) (_ *DeployResul
 				FeeCharged:     create.FeeCharged,
 				CIRunURL:       ciRunURL(),
 			})
-			return result, fmt.Errorf("contract %s is deployed at %s but uninitialised: %w", r.Alias, contractID, err)
+			initErr := fmt.Errorf("contract %s is deployed at %s but uninitialised: %w", r.Alias, contractID, err)
+			if recordErr != nil {
+				return result, errors.Join(initErr, recordErr)
+			}
+			return result, initErr
 		}
 		result.InitTxHash = initTx.Hash
 		log.Info("contract initialized", "contract_id", contractID, "init_fn", r.Contract.InitFunc, "tx_hash", initTx.Hash)
@@ -902,8 +906,15 @@ func (s *Service) computeDeployOrder(ctx context.Context, network string, contra
 	}
 
 	if len(result) != len(contracts) {
-		// Cycle detected.
-		return nil, fmt.Errorf("dependency cycle detected among contracts: %v", contracts)
+		// Cycle detected: report only the aliases that could not be ordered, sorted.
+		var cyclic []string
+		for alias, deg := range inDegree {
+			if deg > 0 {
+				cyclic = append(cyclic, alias)
+			}
+		}
+		sort.Strings(cyclic)
+		return nil, fmt.Errorf("dependency cycle detected among contracts: %s", strings.Join(cyclic, ", "))
 	}
 
 	return result, nil
@@ -913,16 +924,17 @@ func (s *Service) computeDeployOrder(ctx context.Context, network string, contra
 func (s *Service) extractContractRefs(args []config.Arg) []string {
 	var refs []string
 	for _, arg := range args {
-		if strings.ToLower(strings.TrimSpace(arg.Type)) == config.ArgContract {
+		switch strings.ToLower(strings.TrimSpace(arg.Type)) {
+		case config.ArgContract:
 			if arg.ContractRef != "" {
 				refs = append(refs, arg.ContractRef)
 			}
-		} else if arg.Type == config.ArgVec {
+		case config.ArgVec:
 			var items []config.Arg
 			if err := arg.Value.Decode(&items); err == nil {
 				refs = append(refs, s.extractContractRefs(items)...)
 			}
-		} else if arg.Type == config.ArgMap {
+		case config.ArgMap:
 			var entries []config.MapEntry
 			if err := arg.Value.Decode(&entries); err == nil {
 				for _, entry := range entries {
