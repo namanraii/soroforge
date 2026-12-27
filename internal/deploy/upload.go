@@ -73,6 +73,9 @@ func (s *Service) Upload(ctx context.Context, req UploadRequest) (*UploadResult,
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkRequireNotes(r, req.Notes, req.DryRun); err != nil {
+		return nil, err
+	}
 	signer, err := s.requireSigner()
 	if err != nil {
 		return nil, err
