@@ -220,6 +220,8 @@ func (s *Service) extendTTL(
 
 	log.Info("contract TTL extended", "tx_hash", tx.Hash, "ledgers", extendTo)
 
+	gitCommit, dirty := gitMetadata(s.cfg.Dir(), "")
+
 	deployment, err := s.record(ctx, store.Deployment{
 		Alias:          r.Alias,
 		Network:        r.NetworkName,
@@ -231,6 +233,10 @@ func (s *Service) extendTTL(
 		Ledger:         tx.Ledger,
 		Notes:          notes,
 		Actor:          actor,
+		GitCommit:      gitCommit,
+		Dirty:          dirty,
+		FeeCharged:     tx.FeeCharged,
+		CIRunURL:       ciRunURL(),
 	})
 	if err != nil {
 		return nil, err
